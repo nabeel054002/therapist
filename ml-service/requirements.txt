@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+openai-whisper
+pydantic
+python-multipart
+websockets
+numpy
