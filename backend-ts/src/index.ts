@@ -1,6 +1,7 @@
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
+import WebSocket from 'ws';
 
 const app = express();
 const httpServer = createServer(app);
@@ -12,7 +13,6 @@ app.use(express.json());
 
 // Context Store Endpoint
 app.get('/api/context/:userId', (req, res) => {
-  // Mock session data for the "Context Store"
   const mockContext = {
     userId: req.params.userId,
     recentSessions: [
@@ -28,26 +28,53 @@ app.get('/api/context/:userId', (req, res) => {
 app.post('/api/emergency/dispatch', (req, res) => {
   const { userId, context, location } = req.body;
   console.log(`EMERGENCY: Dispatching AI Relay for User ${userId} at ${location}`);
-  // In a real scenario, this would trigger the AI-to-Dispatcher call logic
   res.json({ status: 'Dispatching', relayId: 'RELAY-123' });
 });
 
-import { io as clientIo } from 'socket.io-client';
-
-const ML_SERVICE_WS = 'ws://localhost:8000/ws/voice';
+const ML_SERVICE_WS_URL = 'ws://localhost:8000/ws/voice';
 
 io.on('connection', (socket) => {
   console.log('Client connected for voice session:', socket.id);
 
-  // In a real production environment, we would use a more robust proxying
-  // or a direct client-to-ML-service connection for lower latency.
-  socket.on('audio-chunk', (chunk) => {
-    // This is where we relay the audio chunk to the ML service.
-    // console.log('Relaying audio chunk to ML service...');
+  let mlSocket: WebSocket | null = null;
+
+  const connectToMLService = () => {
+    mlSocket = new WebSocket(ML_SERVICE_WS_URL);
+
+    mlSocket.on('open', () => {
+      console.log('Connected to ML Service');
+    });
+
+    mlSocket.on('message', (data) => {
+      const response = JSON.parse(data.toString());
+      socket.emit('ai-response', response);
+    });
+
+    mlSocket.on('error', (err) => {
+      console.error('ML Service WebSocket Error:', err);
+    });
+
+    mlSocket.on('close', () => {
+      console.log('Disconnected from ML Service');
+      mlSocket = null;
+    });
+  };
+
+  connectToMLService();
+
+  socket.on('audio-chunk', (chunk: Buffer) => {
+    if (mlSocket && mlSocket.readyState === WebSocket.OPEN) {
+      mlSocket.send(chunk);
+    } else {
+      console.warn('ML Service not connected, dropping chunk');
+    }
   });
 
   socket.on('disconnect', () => {
     console.log('Client disconnected');
+    if (mlSocket) {
+      mlSocket.close();
+    }
   });
 });
 
